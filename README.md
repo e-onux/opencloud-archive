@@ -23,6 +23,28 @@ community. Apache-2.0.
 
 ---
 
+## Screenshots
+
+### Browse an archive in dark mode
+
+![Browse an archive in dark mode](docs/screenshots/dark-1-browse.png)
+
+### Office document preview in dark mode
+
+![Office document preview in dark mode](docs/screenshots/dark-2-office-preview.png)
+
+### Image preview in dark mode
+
+![Image preview in dark mode](docs/screenshots/dark-3-image-preview.png)
+
+### Browse an archive in light mode
+
+![Browse an archive in light mode](docs/screenshots/light-1-browse.png)
+
+### Office document preview in light mode
+
+![Office document preview in light mode](docs/screenshots/light-2-office-preview.png)
+
 ## Why this exists
 
 Measured against OpenCloud 8.1.0 (rolling, 2026-10-05) on 5 December 2026:
