@@ -1,0 +1,26 @@
+# Fragment for OpenCloud's apps.yaml (the web service reads only "disabled"
+# and "config" from this file - opencloud @v8.1.0
+# services/web/pkg/apps/apps.go).
+#
+# The key must match the app id, the Module Federation remote name in
+# vite.config.ts, and the folder under /var/lib/opencloud/web/assets/apps/.
+# All three are "archive".
+#
+# A NEW app id is registered at startup, so adding this block needs one pod
+# restart. Updating the extension's files afterwards does not (both measured
+# on 8.1.0).
+archive:
+  config:
+    # Archives larger than this are not opened in the browser. With a service
+    # configured they are opened there instead, which is how a multi-gigabyte
+    # zip stays out of a browser tab.
+    maxArchiveBytes: 104857600      # 100 MiB
+    maxEntryBytes: 104857600        # 100 MiB
+    maxTotalBytes: 524288000        # 500 MiB
+    # Uncompressed / compressed ratio above which an entry counts as a bomb.
+    maxRatio: 200
+    previewBytes: 262144            # 256 KiB shown in a preview
+    # Same-origin path of the companion service. Leave it out or empty to stay
+    # browser-only: then the panel does not claim .rar or .7z files at all,
+    # instead of appearing and failing.
+    servicePath: "/archive-service"

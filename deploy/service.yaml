@@ -1,0 +1,190 @@
+# OpenCloud Archive Service - a complete, hardened Kubernetes example.
+#
+# Adjust: the namespace, the image name, OPENCLOUD_URL, BASE_PATH, and the
+# egress rules at the bottom. Everything else works as written.
+#
+# The service holds no credentials: it forwards the caller's own OpenCloud
+# token for every read and write, so OpenCloud stays the only authority.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: archive-service
+  namespace: opencloud
+  labels:
+    app: archive-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: archive-service
+  template:
+    metadata:
+      labels:
+        app: archive-service
+    spec:
+      # The service never talks to the Kubernetes API, so no token is
+      # mounted: a decoder exploit would otherwise find one in the pod.
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: archive-service
+          image: opencloud-archive-service:0.5.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: OPENCLOUD_URL
+              value: "http://opencloud.opencloud.svc.cluster.local:80"
+            # Mount point behind the proxy. Traefik forwards the path as it
+            # came in, so setting this avoids a stripPrefix middleware.
+            # /health also answers at the root, so probes need not know it.
+            - name: BASE_PATH
+              value: "/archive-service"
+            - name: WORK_DIR
+              value: "/tmp/archive-service"
+            # Request-side limits. The emptyDir sizeLimit below bounds disk;
+            # these bound what one request may ask for.
+            - name: MAX_ARCHIVE_BYTES
+              value: "2147483648"       # 2 GiB
+            - name: MAX_TOTAL_BYTES
+              value: "8589934592"       # 8 GiB
+            - name: MAX_ENTRY_BYTES
+              value: "2147483648"       # 2 GiB
+            - name: MAX_ENTRIES
+              value: "20000"
+            - name: TOOL_TIMEOUT_S
+              value: "600"
+            - name: OPEN_TTL_S
+              value: "900"
+            # Disk budget for open trees plus work in flight, kept BELOW the
+            # emptyDir sizeLimit so the service refuses before the kubelet evicts.
+            - name: WORK_BUDGET_BYTES
+              value: "10737418240"     # 10 GiB
+            - name: MAX_OPEN_PER_USER
+              value: "2"
+            - name: MAX_INFLIGHT_PER_USER
+              value: "1"
+            # Virus scanning is OFF by default. Turn it on with one variable,
+            # add the clamav egress rule below, and nothing else changes.
+            - name: SCAN_MODE
+              value: "off"
+            # - name: SCAN_MODE
+            #   value: "clamd"
+            # - name: CLAMD_ADDR
+            #   value: "clamav.opencloud.svc.cluster.local:3310"
+            - name: SCAN_ACTION
+              value: "block"
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 20
+          volumeMounts:
+            # The root filesystem is read-only; extraction writes only here.
+            - name: work
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              cpu: "2"
+              memory: 4Gi
+      volumes:
+        - name: work
+          emptyDir:
+            sizeLimit: 12Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: archive-service
+  namespace: opencloud
+spec:
+  selector:
+    app: archive-service
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+---
+# Only the ingress controller may reach the pod, and the pod may only reach
+# DNS and OpenCloud. With no egress to the internet, a decompressor bug cannot
+# carry data out.
+#
+# MEASURED on k3s: egress rules are evaluated AFTER service DNAT, so the
+# allowed port must be the CONTAINER port (OpenCloud's 9200), not the Service
+# port (80). With only 80 allowed, even a direct pod connection was refused.
+# Some CNIs evaluate before DNAT instead, which is why the Service ClusterIP is
+# listed as well; replace it with yours, and remember it changes if the Service
+# is recreated.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: archive-service-closed-box
+  namespace: opencloud
+spec:
+  podSelector:
+    matchLabels:
+      app: archive-service
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              app: opencloud
+      ports:
+        - protocol: TCP
+          port: 9200
+        - protocol: TCP
+          port: 80
+    # - to:
+    #     - ipBlock:
+    #         cidr: 10.43.0.0/32   # the OpenCloud Service ClusterIP
+    #   ports:
+    #     - protocol: TCP
+    #       port: 80
+    # With SCAN_MODE=clamd, allow the scanner too:
+    # - to:
+    #     - podSelector:
+    #         matchLabels:
+    #           app: clamav
+    #   ports:
+    #     - protocol: TCP
+    #       port: 3310

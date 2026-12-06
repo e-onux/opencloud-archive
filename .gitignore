@@ -1,0 +1,6 @@
+node_modules/
+dist/
+**/.__mf__temp/
+__pycache__/
+*.pyc
+.venv/

@@ -1,0 +1,41 @@
+# Mount the service on the SAME host as OpenCloud.
+#
+# Why the same host: the browser then calls its own origin, so there is no CORS
+# preflight and no second credential - the user's OpenCloud token is already
+# there. A separate hostname would mean cross-origin requests carrying an
+# access token, which is exactly what we do not want.
+#
+# Traefik orders rules by length, so the longer path matches before "/" and no
+# explicit priority is needed. If your controller does not, give this rule a
+# higher priority than the catch-all.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: opencloud
+  namespace: opencloud
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls.certresolver: le
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: cloud.example.com
+      http:
+        paths:
+          # Must match the extension's servicePath and the service's BASE_PATH.
+          - path: /archive-service
+            pathType: Prefix
+            backend:
+              service:
+                name: archive-service
+                port:
+                  number: 80
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: opencloud
+                port:
+                  number: 80
+  tls:
+    - hosts: [cloud.example.com]

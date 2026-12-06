@@ -1,0 +1,10 @@
+OpenCloud Archive
+Copyright 2026 SidreLabs
+
+This product includes software developed at SidreLabs (https://sidrelabs.com).
+
+The container image installs, and the service shells out to, these third-party
+programs. They are not linked into this project and keep their own licences:
+  * bsdtar / libarchive  - BSD-2-Clause (https://libarchive.org)
+  * 7-Zip (7z)           - LGPL-2.1-or-later with the unRAR restriction
+                           (https://7-zip.org/license.txt)
