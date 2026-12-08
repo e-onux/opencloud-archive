@@ -1,5 +1,39 @@
 # Changelog
 
+## Service 0.6.0 - 2026-12-08
+
+Service 0.6.0, web extension unchanged (0.7.1). The service is now written in
+Go instead of Python.
+
+### Changed
+
+- **The service is Go, like the OpenCloud server.** The point is that the
+  people who would maintain it, OpenCloud contributors, can read and change it
+  with the toolchain they already use. It uses the standard library only (no
+  third-party modules), builds to one static binary in a two-stage image, and
+  the runtime image no longer carries Python (152 MB instead of 191 MB).
+- The HTTP API, every limit and gate, the environment variables and the
+  defaults are unchanged; the browser extension needs no update.
+- Tests are `go test`. Every check of the Python suite was ported, an
+  end-to-end test against a stand-in OpenCloud was added, and the image ships
+  the compiled test binary: `archive-service.test -test.v`.
+- The image is built from `golang:1.27.4-trixie` and runs on
+  `debian:forky-slim` as before. The build refuses unformatted code and runs
+  `go vet`.
+
+### Fixed
+
+- **Writing a nested file on its own failed.** Only the file's immediate
+  folder was created, and OpenCloud answers a MKCOL whose parent does not
+  exist with 409 (measured), so `a/b/c.txt` selected without anything else
+  from `a/` was not written. Every missing ancestor is now created first.
+- A clamd reply to the NUL-delimited `zINSTREAM` command ends in a NUL byte;
+  the verdict is now read with that byte stripped, and a test with a
+  stand-in clamd covers both the clean and the infected reply.
+- `/v1/convert` checks the size of a posted document itself instead of
+  relying on the converter call to do it.
+- A request that is cancelled while a tool runs now stops the tool.
+
 ## 0.7.1 - 2026-12-06
 
 Web extension 0.7.1, service unchanged (0.5.0).

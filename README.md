@@ -102,6 +102,26 @@ The browser half is enough on its own: install it alone and you get zip, tar,
 tar.gz and gz with no extra moving parts. Add the service when you want the
 formats a browser has no codec for, archives too large for a tab, or scanning.
 
+### Languages: the ones OpenCloud itself is written in
+
+The project is meant to be read and changed by OpenCloud contributors, so each
+half uses the stack of the part of OpenCloud it extends:
+
+- **`web-extension/` is TypeScript and Vue 3**, built with
+  `@opencloud-eu/extension-sdk`, like OpenCloud Web and the official
+  `web-extensions` repository. It uses OpenCloud's own design-system
+  components, so a change here looks and works like the rest of the UI.
+- **`service/` is Go**, like the OpenCloud server. It uses the standard
+  library only (no third-party modules; `go.mod` lists none), builds to one
+  static binary with `go build`, and tests with `go test`. The decoders it
+  drives (7-Zip, libarchive) are separate programs from the distribution, not
+  linked in.
+
+Until 0.6.0 the service was Python. It was rewritten in Go so that someone who
+knows OpenCloud's server code can work on it without learning a second
+backend stack; the HTTP API, the limits and the gates stayed the same, and
+every test was ported before the Python version was removed.
+
 ## Authorisation: the service has no identity
 
 The service holds **no credentials**. The browser sends the user's own
@@ -143,8 +163,11 @@ silently, with only a console error to show for it.
 
 ```bash
 cd service
-docker build -t opencloud-archive-service:0.5.0 .
+docker build -t opencloud-archive-service:0.6.0 .
 ```
+
+Without Docker, `go build -o archive-service .` gives the binary; it needs
+`bsdtar` and 7-Zip (`7zz` or `7z`) on the `PATH` at run time.
 
 `deploy/service.yaml` is a complete Kubernetes example: unprivileged,
 read-only root filesystem, no service-account token, an `emptyDir` for the
@@ -321,7 +344,7 @@ software free of vulnerabilities.
 | Memory exhaustion via preview, CWE-400 | Oversized document inside an archive sent to the renderer | **Found and fixed.** The file was read into memory before its size was checked; now refused first. |
 | Active content on OpenCloud's origin, CWE-79 | Render formats, reply types, SVG preview path | **Hardened.** HTML rendering removed, render blobs typed by the request, SVG shown via `data:` URL, `nosniff` + CSP `sandbox` on every reply. |
 | Information exposure, CWE-200 | Anonymous `GET /health` | **Hardened.** Tool versions and limits only for signed-in callers. |
-| Vulnerable third-party components, CWE-1395 | OSV for every Python package and Debian package in the image; Debian security tracker; `npm audit` on the lockfile | **Found and fixed.** The Debian stable image carried 7-Zip 25.01 and libarchive 3.7.4 with open memory-safety advisories, and aiohttp 3.12.15 had published advisories. The image now uses 7-Zip 26.06, libarchive 3.8.11 and aiohttp 3.14.5. |
+| Vulnerable third-party components, CWE-1395 | OSV for every package in the image; Debian security tracker; `npm audit` on the lockfile | **Found and fixed.** The Debian stable image carried 7-Zip 25.01 and libarchive 3.7.4 with open memory-safety advisories, and the Python service's aiohttp 3.12.15 had published advisories. The image now uses 7-Zip 26.06 and libarchive 3.8.11; since 0.6.0 the service has no third-party modules at all (see the re-check below). |
 | Excess privilege in the pod, CWE-250 | Live pod inspected; server-side dry run of the Pod Security `restricted` profile | **Found and fixed.** A service-account token was mounted though the service never calls Kubernetes; now off. The pod passes `restricted`. |
 
 ### Limits of this review
@@ -338,9 +361,31 @@ software free of vulnerabilities.
   7-Zip and libarchive. They run as an unprivileged child process in a
   read-only container with no Kubernetes credentials, and every rebuild should
   re-check their advisories: signed in, `GET /health` reports the versions.
-- **Python dependencies are pinned by version, not by hash.**
+- **The Go toolchain is part of the attack surface.** The standard library
+  is compiled into the binary, so a Go security release means a rebuild:
+  bump `GO_IMAGE` in the Dockerfile and run `govulncheck ./...` again.
 - Not covered: fuzzing of the decoders, a review of OpenCloud itself, and the
   browser's own PDF viewer.
+
+### Re-check after the Go port (8 December 2026)
+
+Service 0.6.0 replaces the Python service with a Go one. The review above was
+for the Python service, so the parts that depend on the code were run again
+against the new one:
+
+| Check | Result |
+|---|---|
+| Every Python test ported to Go and run inside the real image (bsdtar 3.8.11, 7-Zip 26.06) | 24 tests (38 with subtests) pass, none skipped. Bombs held at the limit on disk; traversal, links, ownership, office size gate, HTML refusal, health exposure and headers as before. |
+| Do the tests catch a regression? Three deliberate faults, one at a time | Each one fails the suite: without the per-file cap a 51 KB bomb wrote 50 MiB under a 1 MiB limit; without the ownership check another user could preview and write; allowing `..` let a traversing name through. |
+| `govulncheck` 1.10.0 (Go 1.27.4, source mode) | No vulnerabilities found. `go list -m all` lists no module besides this one. |
+| Pod Security `restricted`, server-side dry run, on the live pod | Passes; no service-account token is mounted, root filesystem read-only. |
+| Live installation, through the public path with a short-lived app token | Anonymous `/health` minimal with the security headers; a bad token gets 401; a zip opened by 7-Zip on the server, previewed, rendered as PDF, HTML refused, one nested file written back and read back intact; the extraction is gone after the write. |
+
+The port also fixed one bug the Python service had: writing a file whose
+folders did not exist yet in the target created only its immediate parent, and
+OpenCloud answers such a request with 409 (measured on the live installation),
+so a nested file selected on its own was not written. Every missing ancestor is
+now created first, and a test covers it.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
@@ -348,15 +393,21 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ```bash
 cd web-extension && npm run test:unit     # 61 checks
-cd service && docker build -t opencloud-archive-service:0.5.0 . \
-  && docker run --rm --read-only --tmpfs /tmp:size=600m \
-     opencloud-archive-service:0.5.0 python3 /app/test_service.py
+cd service && go vet ./... && go test ./...   # tests needing bsdtar/7-Zip skip here
+cd service && docker build -t opencloud-archive-service:0.6.0 . \
+  && docker run --rm --read-only --tmpfs /tmp:size=600m -w /tmp \
+     opencloud-archive-service:0.6.0 archive-service.test -test.v
 ```
 
+The Docker build also refuses unformatted code (`gofmt`) and runs `go vet`.
+The image ships the compiled test binary, so the suite can run against the
+exact decoders that are deployed.
+
 Both suites cross-check against **real producers** - the system's `zip`, `tar`
-and `gzip`, and 7-Zip inside the image - because fixtures we write ourselves can
-share our own mistakes. Both print which checks were skipped when a tool is
-missing, so "skipped" is never read as "passed".
+and `gzip`, and bsdtar and 7-Zip inside the image - because fixtures we write
+ourselves can share our own mistakes. Both report which checks were skipped
+when a tool is missing (`go test -v` prints `SKIP`), so "skipped" is never read
+as "passed".
 
 ## Formats
 
@@ -375,7 +426,8 @@ or stored.
 ## Status
 
 Running in production at SidreLabs since 6 December 2026; security review
-passed for the checks above on the same day. The browser half was
-verified end to end in a live installation; the service was verified through
+passed for the checks above on the same day. The Go service (0.6.0) replaced
+the Python one in production on 8 December 2026, after the re-check above.
+The browser half was verified end to end in a live installation; the service was verified through
 its public path with a real token, including the preview endpoint and every
 authorisation gate.
