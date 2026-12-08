@@ -1,6 +1,6 @@
 {
   "name": "archive",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "private": true,
   "description": "OpenCloud sidebar panel: look inside an archive, preview an entry, extract into the cloud",
   "license": "Apache-2.0",

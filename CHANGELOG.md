@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.1 - 2026-12-06
+
+Web extension 0.7.1, service unchanged (0.5.0).
+
+### Fixed
+
+- Counts now use the singular form when the number is one: "1 file",
+  "1 folder", "1 file extracted.", "1 entry was reported by the virus
+  scanner.", "1 was not:". They used plural gettext strings before, so a
+  folder with one file showed "1 files".
+
 ## 0.7.0 - 2026-12-06
 
 Web extension 0.7.0, service 0.5.0. A security release: the findings of the

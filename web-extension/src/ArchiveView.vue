@@ -55,7 +55,7 @@ import { useSettings } from './settings'
 /** A row as the table sees it: a tree row that also carries an `id`. */
 type Row = TreeRow & { id: string }
 
-const { $gettext } = useGettext()
+const { $gettext, $ngettext } = useGettext()
 const clientService = useClientService()
 const configStore = useConfigStore()
 const authStore = useAuthStore()
@@ -156,11 +156,13 @@ const summaryLine = computed(() => {
   if (!archive) {
     return ''
   }
-  return $gettext('%{format} · %{files} files · %{size} unpacked', {
-    format: archive.format,
-    files: String(archive.summary.fileCount),
-    size: formatSize(archive.summary.totalBytes)
-  })
+  const fileCount = archive.summary.fileCount
+  return $ngettext(
+    '%{format} · %{files} file · %{size} unpacked',
+    '%{format} · %{files} files · %{size} unpacked',
+    fileCount,
+    { format: archive.format, files: String(fileCount), size: formatSize(archive.summary.totalBytes) }
+  )
 })
 
 function releaseUrl() {
@@ -482,7 +484,11 @@ onBeforeUnmount(() => {
               <resource-icon :resource="iconResource(item as Row)" size-class="size-6" />
               <span class="archive-name-text">{{ (item as Row).name }}</span>
               <span v-if="(item as Row).isDirectory" class="archive-aside">
-                {{ $gettext('%{n} files', { n: String((item as Row).fileCount) }) }}
+                {{
+                  $ngettext('%{n} file', '%{n} files', (item as Row).fileCount, {
+                    n: String((item as Row).fileCount)
+                  })
+                }}
               </span>
             </span>
           </template>
@@ -590,7 +596,7 @@ onBeforeUnmount(() => {
       </span>
       <template v-if="outcomes">
         <span class="archive-status">
-          {{ $gettext('%{n} files extracted.', { n: String(written) }) }}
+          {{ $ngettext('%{n} file extracted.', '%{n} files extracted.', written, { n: String(written) }) }}
         </span>
         <span v-if="failed.length" class="archive-error">
           {{

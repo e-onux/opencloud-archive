@@ -50,7 +50,7 @@ function iconResource(name: string, isFolder = false): Resource {
   } as unknown as Resource
 }
 
-const { $gettext } = useGettext()
+const { $gettext, $ngettext } = useGettext()
 const clientService = useClientService()
 const configStore = useConfigStore()
 const authStore = useAuthStore()
@@ -252,9 +252,12 @@ async function extract(entries: ArchiveEntry[]) {
         reason: item.flagged ? `${item.reason ?? ''} ${item.flagged}`.trim() : item.reason
       }))
       if (result.infected > 0) {
-        error.value = $gettext('%{n} entries were reported by the virus scanner.', {
-          n: String(result.infected)
-        })
+        error.value = $ngettext(
+          '%{n} entry was reported by the virus scanner.',
+          '%{n} entries were reported by the virus scanner.',
+          result.infected,
+          { n: String(result.infected) }
+        )
       }
       // The extraction is consumed server-side after a write.
       opened.value = null
@@ -349,10 +352,14 @@ onBeforeUnmount(() => {
       <template v-if="opened && summary">
         <p class="oa-status">
           {{
-            $gettext('%{format} · %{files} files, %{dirs} folders · %{size} unpacked', {
+            $gettext('%{format} · %{files}, %{dirs} · %{size} unpacked', {
               format: opened.format,
-              files: String(summary.fileCount),
-              dirs: String(summary.directoryCount),
+              files: $ngettext('%{n} file', '%{n} files', summary.fileCount, {
+                n: String(summary.fileCount)
+              }),
+              dirs: $ngettext('%{n} folder', '%{n} folders', summary.directoryCount, {
+                n: String(summary.directoryCount)
+              }),
               size: formatSize(summary.totalBytes)
             })
           }}
@@ -470,9 +477,9 @@ onBeforeUnmount(() => {
 
         <template v-if="outcomes">
           <p class="oa-status">
-            {{ $gettext('%{n} files extracted.', { n: String(written) }) }}
+            {{ $ngettext('%{n} file extracted.', '%{n} files extracted.', written, { n: String(written) }) }}
             <template v-if="failed.length">
-              {{ $gettext('%{n} were not:', { n: String(failed.length) }) }}
+              {{ $ngettext('%{n} was not:', '%{n} were not:', failed.length, { n: String(failed.length) }) }}
             </template>
           </p>
           <ul v-if="failed.length" class="oa-list oa-failed">
